@@ -1,10 +1,10 @@
 bl_info = {
     "name": "Xelias的快捷按键",
     "author": "CodeBuddy",
-    "version": (1, 5),
+    "version": (1, 5, 1),
     "blender": (2, 80, 0),
     "location": "View3D > 侧边栏 > 工具",
-    "description": "选择当前面并按法线标记缝合线，并可按相机反射角定位灯光",
+    "description": "选择当前面并按法线标记缝合线，可按相机反射角定位灯光，并可编辑灯光链接",
     "warning": "",
     "doc_url": "",
     "category": "Mesh",
@@ -16,6 +16,9 @@ from bpy_extras import view3d_utils
 from mathutils import Vector, Matrix
 import math
 import re
+
+
+HAS_LIGHT_LINKING = "light_linking" in bpy.types.Object.bl_rna.properties
 
 
 class OBJECT_OT_add_linear_color_custom_property(bpy.types.Operator):
@@ -967,6 +970,104 @@ class MESH_OT_select_by_normal_and_mark_seam(bpy.types.Operator):
         self.report({'INFO'}, "已选择相似法线面并标记边界为缝合线")
         return {'FINISHED'}
 
+def _light_linking_states(collection):
+    if collection is None:
+        return {}
+    return {
+        obj: entry.light_linking.link_state
+        for obj, entry in zip(collection.objects, collection.collection_objects)
+    }
+
+
+class OBJECT_OT_edit_light_linking(bpy.types.Operator):
+    bl_idname = "object.xelias_edit_light_linking"
+    bl_label = "编辑灯光链接"
+    bl_options = {'UNDO'}
+
+    action: bpy.props.EnumProperty(
+        items=(
+            ('ADD', "添加", "将选中物体加入活动灯光的光照接收列表"),
+            ('REMOVE', "移除", "从活动灯光的光照接收列表移除选中物体的直接条目"),
+        ),
+        default='ADD',
+        options={'SKIP_SAVE'},
+    )
+
+    @classmethod
+    def description(cls, context, properties):
+        if properties.action == 'REMOVE':
+            return "最后选中灯光，从它的光照接收列表移除其他选中物体"
+        return "最后选中灯光，将其他选中的接收物体加入它的光照接收列表"
+
+    @classmethod
+    def poll(cls, context):
+        if not HAS_LIGHT_LINKING:
+            return False
+        light = context.active_object
+        if context.mode != 'OBJECT' or light is None or light.type != 'LIGHT':
+            cls.poll_message_set("请在物体模式中最后选中一盏灯光")
+            return False
+        if not getattr(light, "is_editable", light.library is None):
+            cls.poll_message_set("请选中可编辑的灯光")
+            return False
+        selection = getattr(context, "selected_objects", ())
+        if light not in selection or len(selection) < 2:
+            cls.poll_message_set("请先选中接收物体，再最后选中灯光")
+            return False
+        return True
+
+    def execute(self, context):
+        light = context.active_object
+        linking = light.light_linking
+        original = linking.receiver_collection
+        selected = set(context.selected_objects) - {light}
+        before = _light_linking_states(original)
+        removing = self.action == 'REMOVE'
+        direct = selected.intersection(before)
+
+        if removing and not direct:
+            if original is not None and selected.intersection(original.all_objects):
+                self.report({'INFO'}, "选中物体通过子集合链接，请在灯光链接列表中调整子集合")
+            else:
+                self.report({'INFO'}, "选中物体没有可移除的灯光链接")
+            return {'CANCELLED'}
+
+        collection = original
+        if original is not None:
+            if original.is_embedded_data:
+                self.report({'WARNING'}, "灯光链接使用了场景根集合，请先切换到专用集合")
+                return {'CANCELLED'}
+            shared = original.users - original.use_fake_user > 1
+            editable = getattr(original, "is_editable", original.library is None)
+            if shared or not editable:
+                collection = original.copy()
+                collection.name = f"{light.name} 灯光链接"
+                linking.receiver_collection = collection
+
+        if removing:
+            for obj in direct:
+                collection.objects.unlink(obj)
+            if selected.intersection(collection.all_objects):
+                self.report({'INFO'}, f"已移除 {len(direct)} 个直接条目，部分物体仍通过子集合链接")
+            else:
+                self.report({'INFO'}, f"已移除 {len(direct)} 个物体的灯光链接")
+            return {'FINISHED'}
+
+        result = bpy.ops.object.light_linking_receivers_link('EXEC_DEFAULT', False, link_state='INCLUDE')
+        collection = linking.receiver_collection
+        after = _light_linking_states(collection)
+        changed = sum(before.get(obj) != after.get(obj) for obj in selected)
+        if 'FINISHED' in result and changed:
+            self.report({'INFO'}, f"已添加 {changed} 个物体到灯光链接")
+            return {'FINISHED'}
+
+        if collection is not None and collection != original:
+            linking.receiver_collection = original
+            bpy.data.collections.remove(collection)
+        self.report({'INFO'}, "没有可添加的接收物体，或选中物体已在灯光链接中")
+        return {'CANCELLED'}
+
+
 class VIEW3D_PT_select_by_normal_panel(bpy.types.Panel):
     """创建一个面板放置按钮"""
     bl_label = "Xelias"
@@ -1025,6 +1126,14 @@ class VIEW3D_PT_select_by_normal_panel(bpy.types.Panel):
         col.operator("light.place_reflection_light", icon='LIGHT_AREA')
         col.operator("light.align_reflection_to_target", icon='ORIENTATION_NORMAL')
 
+        if HAS_LIGHT_LINKING:
+            layout.separator()
+            col = layout.column(align=True)
+            col.label(text="灯光链接")
+            row = col.row(align=True)
+            row.operator("object.xelias_edit_light_linking", text="添加", icon='ADD').action = 'ADD'
+            row.operator("object.xelias_edit_light_linking", text="移除", icon='REMOVE').action = 'REMOVE'
+
 # 当场景属性更新时的回调函数
 def update_angle_threshold(self, context):
     # 这个函数在属性值改变时被调用
@@ -1055,6 +1164,7 @@ classes = (
     LIGHT_OT_place_reflection_light,
     LIGHT_OT_align_reflection_to_target,
     MESH_OT_select_by_normal_and_mark_seam,
+    OBJECT_OT_edit_light_linking,
     VIEW3D_PT_select_by_normal_panel,
 )
 
