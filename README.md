@@ -1,14 +1,14 @@
 # Xelias的快捷按键
 
-Blender 插件 v1.6.0。在 3D 视图 N 面板的 **工具 → Xelias** 里，提供网格处理、文件清理、相机标记和灯光链接。
+Blender 插件 v1.8.5。在 3D 视图 N 面板的 **工具 → Xelias** 里，可以为产品生成 360° 图片序列，也可以使用网格处理、文件清理、相机标记和灯光链接工具。
 
 - 文件：`select_by_normal_and_mark_seam.py`
-- 兼容：常规工具要求 Blender 3.0 及以上（color 属性使用 3.0 引入的 UI 元数据 API）。灯光链接需要 Blender 提供该功能，已在 Blender 5.2 实测。
+- 兼容性：插件声明最低版本为 Blender 3.0。本次安装和功能验证使用 Windows 上的 Blender 5.2.2。灯光链接依赖 Blender 提供相应功能。
 - 位置：View3D > 侧边栏（N）> **工具** > **Xelias**
 
 ## 安装
 
-从 [v1.6.0 发布页](https://github.com/ghostltx/blender_select_by_normal_and_mark_seam/releases/tag/v1.6.0) 下载 `Xelias-Shortcuts-v1.6.0-Blender.zip`，或从 [最新版本页](https://github.com/ghostltx/blender_select_by_normal_and_mark_seam/releases/latest) 下载发行包。此插件为 Python 插件，无平台和 CPU 架构专属二进制文件。
+从 [v1.8.5 发布页](https://github.com/ghostltx/blender_select_by_normal_and_mark_seam/releases/tag/v1.8.5) 下载 `Xelias-Shortcuts-v1.8.5-Blender.zip`，或从 [最新版本页](https://github.com/ghostltx/blender_select_by_normal_and_mark_seam/releases/latest) 下载发行包。
 
 1. 打开 Blender，进入 **编辑（Edit）> 偏好设置（Preferences）**。
 2. 打开 **插件（Add-ons）**。
@@ -16,13 +16,24 @@ Blender 插件 v1.6.0。在 3D 视图 N 面板的 **工具 → Xelias** 里，�
 4. 勾选启用 **Xelias的快捷按键**。
 5. 在 3D 视图按 `N` 打开侧边栏，切到 **工具**，即可看到 **Xelias** 面板。
 
-已安装过旧版时，用同一文件重新安装并启用即可。面板里的操作都支持撤销。
-
-升级前保存当前工程，在偏好设置中禁用旧插件，然后安装新版并重新启用。模块文件名保持不变，无需迁移模型、材质或自定义属性。相机标记工具现在默认保留普通标记，若需要旧版的全部清空行为，可在操作后的调整面板勾选 **清除全部旧标记**。两个反射布光功能已移除，已有灯光对象保持原样。最低 Blender 版本声明从 2.80 修正为 3.0，实际验证环境为 5.2.2，其他版本未逐一实测。
+升级前保存工程，在偏好设置中禁用旧版，安装新版 ZIP 后重新启用。
 
 完整源码可通过 Release 页的 **Source code** 下载，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 使用
+
+### 产品 360° 展示
+
+1. 在物体模式选中产品中心的 **Empty（空物体）**。
+2. 打开 **N → 工具 → Xelias → 产品 360° 展示**，点击 **新建 360° 相机**。
+3. 调整 **俯视角度** 和 **每张转角**。窗口打开时会进入相机视图，拖动俯视角度可实时预览。
+4. 确认后，在输出属性中设置图片格式和输出路径，再按 `Ctrl+F12` 渲染动画以导出图片序列。
+
+默认每张转 15°，一圈 24 张。输入的角度不能刚好平分 360° 时，插件会取最接近的张数，再把整圈均匀分配到每张图。Empty 的原点始终位于画面中央。
+
+同一个 Empty 可以挂多台相机，各自拥有俯视角度和帧范围。它们共用到 Empty 的直线距离。如果某个角度需要退远才能完整取景，同组相机会一起退远。相机按俯视角和场景帧率命名，例如 `360-30°-24fps`。
+
+点击面板里的相机名可切换视角和渲染帧范围。点击相机旁的 **齿轮** 可以调整角度，或将已有的环绕相机统一到同一组取景距离。旧测试版使用独立旋转轴的相机也可以通过齿轮迁移到对应的 Empty 下。
 
 ### 选择并标记
 
@@ -67,13 +78,13 @@ Blender 插件 v1.6.0。在 3D 视图 N 面板的 **工具 → Xelias** 里，�
 
 **按相机创建标记**
 
-收集当前场景里的全部相机，按名称自然排序（例如 1、2、10），然后：
+收集当前场景里的普通相机，按名称自然排序（例如 1、2、10），为每台相机分配一帧：
 
 - 重建相机标记，默认保留未绑定相机的普通标记
-- 把帧范围设为 1 到相机数量
-- 为每台相机在对应帧建一个同名标记，并绑定这台相机
+- 保留 360° 相机的标记和整圈帧范围，普通相机从最后一圈之后开始分配
+- 场景里没有 360° 相机时，帧范围为 1 到普通相机数量
 
-场景里没有相机时，不会改帧范围，也不会动已有标记。
+在操作后的调整面板可以勾选 **清除全部旧标记**，同时清除未绑定相机的普通标记。
 
 ### 灯光链接
 
@@ -84,6 +95,16 @@ Blender 插件 v1.6.0。在 3D 视图 N 面板的 **工具 → Xelias** 里，�
 **添加** 将选中的接收物体加入活动灯光的接收列表。**移除** 删除选中物体在接收列表里的直接条目。通过子集合链接的物体可以在 Blender 原生灯光链接列表里调整。
 
 ## 更新日志
+
+### v1.8.5
+
+- 新增产品 360° 环绕相机，支持实时俯视预览、自动取景和等角度图片序列。
+- 同一 Empty 下的相机共享取景距离，支持分别调整和切换各自的帧范围。
+- 普通相机标记工具保留 360° 相机的帧范围和时间轴标记。
+
+回归测试可运行 `blender --background --factory-startup --python-exit-code 1 --python test_regression.py`。
+
+从标签打包可运行 `python build_release.py --ref v1.8.5`，输出到 `dist` 目录。安装测试可运行 `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python test_install.py -- dist/Xelias-Shortcuts-v1.8.5-Blender.zip`。测试使用临时用户脚本目录。
 
 ### v1.6.0
 
@@ -98,11 +119,6 @@ Blender 插件 v1.6.0。在 3D 视图 N 面板的 **工具 → Xelias** 里，�
 - 删除无效回调和未使用变量，修正最低 Blender 版本声明。
 - 相机标记默认保留普通标记，可显式选择旧版全部清空行为。
 - 添加中文变更记录、可重复执行的打包脚本和安装验证脚本。
-
-回归测试可运行 `blender --background --factory-startup --python-exit-code 1 --python test_regression.py`。
-
-从标签打包可运行 `python build_release.py --ref v1.6.0`，输出到已忽略的 `dist` 目录。安装测试可运行 `blender --background --factory-startup --python-exit-code 1 --python test_install.py -- dist/Xelias-Shortcuts-v1.6.0-Blender.zip`，它使用临时用户脚本目录，不覆盖日常安装。
-
 
 ### v1.5.1
 
